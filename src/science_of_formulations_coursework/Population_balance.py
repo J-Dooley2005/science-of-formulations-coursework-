@@ -1,7 +1,7 @@
 
 import numpy as np
 from scipy.integrate import solve_ivp
-from initial_conditions import L, dL, N0, S0, c0, c_sat, rho_c, kv
+from initial_conditions import L, dL, N0, rho_c, kv
 import matplotlib.pyplot as plt
 
 # Number of crystal size bins
@@ -15,6 +15,9 @@ k2 = 1.3195
 A = 1.4e8
 B = 10.0
 
+# initial conditions
+T0 = 15
+c0 = 8
 # Assumed solvent mass (kg)
 m_solvent = 1.0
 
@@ -30,6 +33,10 @@ def nucleation_rate(S):
         return 0.0
     return A * np.exp(-B / (np.log(S))**2)
 
+def c_sat(T):
+    return 3.37 * np.exp(0.0359 * T)
+
+S0 = c0 / c_sat(T0)
 
 # Initial growth and nucleation rates
 G_initial = growth_rate(S0)
@@ -38,59 +45,58 @@ J_initial = nucleation_rate(S0)
 print(f"Initial growth rate = {G_initial:.4f} um/s")
 print(f"Initial nucleation rate = {J_initial:.4e} crystals/(s kg)")
 
+def run_simulation(T):
+    c_sat_T = c_sat(T)
+    # Coupled population balance and liquid mass balance
+    def pbe(t, y):
+        # Separate crystal populations and liquid concentration
+        N = y[:n_bins]
+        c = y[-1]
 
-# Coupled population balance and liquid mass balance
-def pbe(t, y):
+        # Calculate current supersaturation
+        S = c / c_sat_T
 
-    # Separate crystal populations and liquid concentration
-    N = y[:n_bins]
-    c = y[-1]
+        # Calculate growth and nucleation rates
+        G = growth_rate(S)
+        J = nucleation_rate(S)
 
-    # Calculate current supersaturation
-    S = c / c_sat
+        # Population balance
+        dNdt = np.zeros(n_bins)
 
-    # Calculate growth and nucleation rates
-    G = growth_rate(S)
-    J = nucleation_rate(S)
+        # Nucleation adds new crystals to the first bin
+        dNdt[0] = J * m_solvent - G * N[0] / dL
 
-    # Population balance
-    dNdt = np.zeros(n_bins)
+        # Growth transfers crystals between bins
+        dNdt[1:] = G * (N[:-1] - N[1:]) / dL
 
-    # Nucleation adds new crystals to the first bin
-    dNdt[0] = J * m_solvent - G * N[0] / dL
+        # Liquid concentration mass balance
+        dcdt = -rho_c * kv * np.sum(L**3 * dNdt) / m_solvent
 
-    # Growth transfers crystals between bins
-    dNdt[1:] = G * (N[:-1] - N[1:]) / dL
+        # Return derivatives for solver
+        return np.concatenate((dNdt, [dcdt]))
 
-    # Liquid concentration mass balance
-    dcdt = -rho_c * kv * np.sum(L**3 * dNdt) / m_solvent
+    # Initial conditions for coupled model
+    y0 = np.concatenate((N0, [c0]))
 
-    # Return derivatives for solver
-    return np.concatenate((dNdt, [dcdt]))
+    # Full reference simulation time (24 hours)
+    t_max = 86400
 
+    # Solve coupled PBE and mass balance
+    solution = solve_ivp(
+        pbe,
+        (0, t_max),
+        y0,
+        method='BDF',
+        t_eval=np.linspace(0, t_max, 100),
+        rtol=1e-7, atol=1e-9)
 
-# Initial conditions for coupled model
-y0 = np.concatenate((N0, [c0]))
+    return solution
 
-# Full reference simulation time (24 hours)
-t_max = 86400
-
-# Solve coupled PBE and mass balance
-solution = solve_ivp(
-    pbe,
-    (0, t_max),
-    y0,
-    method='BDF',
-    t_eval=np.linspace(0, t_max, 100),
-    rtol=1e-7,
-    atol=1e-9
-)
+solution = run_simulation(T=25.0)
 
 # Check solver success
 if not solution.success:
     raise RuntimeError(solution.message)
-
-
 # Extract results
 N_initial = solution.y[:n_bins, 0]
 N_final = solution.y[:n_bins, -1]
@@ -135,7 +141,7 @@ print(f"Initial total solute = {total_initial:.4f} g")
 print(f"Final total solute = {total_final:.4f} g")
 print(f"Mass balance error = {mass_error:.4e} g")
 
-print(f"Final supersaturation = {c_final / c_sat:.4f}")
+print(f"Final supersaturation = {c_final / c_sat(T0):.4f}")
 
 
 # Validate crystal size distribution
@@ -223,6 +229,45 @@ plt.plot(time, c_time)
 plt.xlabel('Time (s)')
 plt.ylabel('Liquid concentration (g/kg)')
 plt.title('Liquid Concentration vs Time')
+plt.grid(True)
+plt.tight_layout()
+plt.show()
+
+temperatures = [5, 10, 25]
+
+# effect of varying temperature
+results = {}
+for T in temperatures:
+    solution = run_simulation(T)
+    results[T] = solution
+
+# concentration profiles
+plt.figure(figsize=(8, 5))
+for T in temperatures:
+    sol = results[T]
+    plt.plot(sol.t/3600, sol.y[-1,:], label=f"{T} °C")
+
+plt.xlabel('Time (hours)')
+plt.ylabel('Concentration (g/kg)')
+plt.title('Liquid Concentration vs Time")')
+plt.legend()
+plt.grid(True)
+plt.tight_layout()
+plt.show()
+
+# crystal size distributions at final time
+plt.figure(figsize=(8, 5))
+for T in temperatures:
+    sol = results[T]
+    N_final = sol.y[:n_bins,-1]
+    print(f"\nT = {T}")
+    print(f"Total crystals = {np.sum(N_final):.6e}")
+    print(f"Max bin value = {np.max(N_final):.6e}")
+    plt.plot(L, N_final/np.sum(N_final), label=f"{T} K")
+plt.xlabel('Crystal length (um)')
+plt.ylabel('Fraction of crystals')
+plt.title('Crystal Size Distributions at Final Time')
+plt.legend()
 plt.grid(True)
 plt.tight_layout()
 plt.show()
