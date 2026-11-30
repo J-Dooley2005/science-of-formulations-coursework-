@@ -144,7 +144,7 @@ plt.tight_layout()
 plt.show()
 
 
-temperatures = [10, 20, 30, 40]
+temperatures = [5, 10, 15, 20, 25]
 
 plt.figure(figsize=(8,5))
 plt.figure(figsize=(8, 5))
@@ -154,7 +154,7 @@ for T in temperatures:
     ...
 
     solution = solve_ivp(
-        crystallisation_model_temp,
+        crystallisation_model,
         (t_start, t_end),
         y0,
         t_eval=time_points

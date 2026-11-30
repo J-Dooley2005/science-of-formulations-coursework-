@@ -70,8 +70,9 @@ def run_simulation(T):
         dNdt[1:] = G * (N[:-1] - N[1:]) / dL
 
         # Liquid concentration mass balance
-        dcdt = -rho_c * kv * np.sum(L**3 * dNdt) / m_solvent
+        dcdt = 3 * rho_c * kv * G * np.sum(L**2 * N) * dL / m_solvent
 
+    
         # Return derivatives for solver
         return np.concatenate((dNdt, [dcdt]))
 
@@ -122,6 +123,7 @@ total_final = c_final * m_solvent + m_final
 
 mass_error = total_final - total_initial
 
+
 # Print simulation results
 print(f"Number of bins = {n_bins}")
 
@@ -143,7 +145,7 @@ print(f"Mass balance error = {mass_error:.4e} g")
 
 print(f"Final supersaturation = {c_final / c_sat(T0):.4f}")
 
-
+print("Minimum population:", np.min(N_final))
 # Validate crystal size distribution
 
 # Calculate standard deviation of crystal lengths
@@ -233,7 +235,7 @@ plt.grid(True)
 plt.tight_layout()
 plt.show()
 
-temperatures = [5, 10, 25]
+temperatures = [5, 10, 20]
 
 # effect of varying temperature
 results = {}
@@ -271,3 +273,13 @@ plt.legend()
 plt.grid(True)
 plt.tight_layout()
 plt.show()
+
+for T in [5,10,20]:
+    S = c0 / c_sat(T)
+    G = growth_rate(S)
+    J = nucleation_rate(S)
+
+    print(f"T={T}")
+    print(f"S={S:.3f}")
+    print(f"G={G:.3f}")
+    print(f"J={J:.3e}")
